@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  apps:
+    name: Apps (lint, typecheck, build, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: 9
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+        continue-on-error: true  # remove cuando los apps existan de verdad
+
+      - name: Typecheck
+        run: pnpm typecheck
+        continue-on-error: true
+
+      - name: Build
+        run: pnpm build
+        continue-on-error: true
+
+      - name: Test
+        run: pnpm test
+        continue-on-error: true
+
+  infra:
+    name: Infra (tofu fmt + validate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: 1.8.0
+
+      - name: tofu fmt -check
+        run: |
+          for d in infra/v1-fargate infra/v2-serverless infra/v3-eks; do
+            if [ -d "$d" ] && [ "$(ls -A $d 2>/dev/null | grep -c .tf)" -gt 0 ]; then
+              echo "Checking format in $d"
+              tofu -chdir=$d fmt -check -recursive
+            fi
+          done
+
+      - name: tofu validate (without init backend)
+        run: |
+          for d in infra/v1-fargate infra/v2-serverless infra/v3-eks; do
+            if [ -d "$d" ] && [ "$(ls -A $d 2>/dev/null | grep -c .tf)" -gt 0 ]; then
+              echo "Validating $d"
+              tofu -chdir=$d init -backend=false
+              tofu -chdir=$d validate
+            fi
+          done
